@@ -290,6 +290,9 @@ button:disabled { opacity: .65; cursor: wait; }
 .topbar-left strong { color: #18362b; }
 .admin-name { font-size: .82rem; font-weight: 650; }
 .mosque-select { gap: 6px; border: 1px solid var(--line); padding: 0 7px; border-radius: 8px; position: relative; }
+.current-mosque { min-height: 35px; padding-inline: 8px; font-size: .8rem; overflow-wrap: anywhere; }
+.current-mosque svg { flex-shrink: 0; }
+.mosque-card code { overflow-wrap: anywhere; }
 .mosque-select select { appearance: none; border: 0; background: transparent; padding: 6px 15px 6px 0; max-width: 205px; min-height: 33px; font-size: .78rem; }
 .mosque-select > svg:last-child { position: absolute; right: 6px; pointer-events: none; }
 .mobile-menu, .drawer-backdrop { display: none; }

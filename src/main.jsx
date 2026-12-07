@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Building2, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleUserRound, Globe, LockKeyhole, LogOut, MapPin, Menu, Plus, ScrollText, Settings, Smartphone, X } from 'lucide-react'
 import { collections, groups, modules, mosqueFields, quickItems, references } from './modules.js'
-import { credentials, financials, loadWorkspace, localDate, log, removeRecord, rowsOf, SESSION_KEY, stockBalance, STORAGE_KEY, total, upsertRecord } from './store.js'
+import { createMosqueLoginId, credentials, financials, findMosqueByLogin, getSession, loadWorkspace, localDate, log, removeRecord, rowsOf, SESSION_KEY, stockBalance, STORAGE_KEY, total, upsertRecord } from './store.js'
 import { downloadCsv, Editor, formatDate, Register, rupees, Table } from './records.jsx'
 import { Counter, ReceiptLedger } from './counter.jsx'
 import { Dashboard, Heading, Metrics, PrayerList, Reports } from './dashboard.jsx'
@@ -199,7 +199,7 @@ function AdministratorFeedback() {
 const demoPlans = [
   { name: 'Essential', arabic: 'الأساسية', price: '₹499', icon: 'mosque', features: ['Mosque profile and prayer schedule', 'Congregant records', 'Counter receipts'], route: 'mosque' },
   { name: 'Community', arabic: 'المجتمع', price: '₹999', icon: 'madrasa', features: ['Everything in Essential', 'Membership and Madrasa', 'Billing, accounts, and CSV reports'], route: 'membership' },
-  { name: 'Institution', arabic: 'المؤسسية', price: '₹1,999', icon: 'assets', features: ['Everything in Community', 'Separate mosque workspaces', 'Waqf assets, inventory, and activity log'], route: 'registry' },
+  { name: 'Institution', arabic: 'المؤسسية', price: '₹1,999', icon: 'assets', features: ['Everything in Community', 'Separate mosque workspaces', 'Waqf assets, inventory, and activity log'], route: 'assets' },
 ]
 
 function DemoPricing() {
@@ -315,16 +315,22 @@ function Landing() {
   </div>
 }
 
-function Login({ onLogin }) {
+function Login({ onLogin, admin }) {
   const [error, setError] = useState('')
   function submit(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    if (form.get('username').trim() !== credentials.username || form.get('password') !== credentials.password) {
-      return setError('The username or password is incorrect.')
-    }
     try {
-      onLogin()
+      if (admin) {
+        if (form.get('username').trim() !== credentials.username || form.get('password') !== credentials.password) {
+          return setError('The username or password is incorrect.')
+        }
+        onLogin({ role: 'superadmin' })
+      } else {
+        const mosque = findMosqueByLogin(readWorkspace(), form.get('loginId'))
+        if (!mosque) return setError('No active mosque was found for this login ID.')
+        onLogin({ role: 'mosque', mosqueId: mosque.id })
+      }
     } catch {
       setError('Browser storage is unavailable. Enable local storage to continue.')
     }
@@ -332,12 +338,14 @@ function Login({ onLogin }) {
   return <main className="login masjid-login">
     <section className="login-brand"><img className="login-mosque-image" src="/images/masjid-hero.webp" alt="" fetchPriority="high" /><a className="login-home" href="/" aria-label="MINAR home"><Brand /></a><div><p className="login-arabic" lang="ar" dir="rtl">السلام عليكم</p><h1>Welcome to your<br />masjid workspace</h1></div><p className="login-local"><span /> Local workspace</p></section>
     <section className="login-form"><form onSubmit={submit}>
-      <span className="masjid-feature-icon" aria-hidden="true"><LockKeyhole size={22} /></span><p className="login-form-arabic" lang="ar" dir="rtl">تسجيل الدخول</p><h2>Sign in to MINAR</h2><p>Use your account to open your MINAR workspace.</p>
-      <label>Username<input name="username" autoComplete="username" placeholder="Enter username" required /></label>
-      <label>Password<input name="password" type="password" autoComplete="current-password" placeholder="Enter password" required /></label>
+      <span className="masjid-feature-icon" aria-hidden="true"><LockKeyhole size={22} /></span><p className="login-form-arabic" lang="ar" dir="rtl">تسجيل الدخول</p><h2>{admin ? 'Superadmin sign in' : 'Sign in to MINAR'}</h2><p>{admin ? 'Sign in to manage mosque registrations and login access.' : 'Enter the login ID issued by your MINAR superadmin.'}</p>
+      {admin ? <>
+        <label>Username<input name="username" autoComplete="username" placeholder="Enter username" required /></label>
+        <label>Password<input name="password" type="password" autoComplete="current-password" placeholder="Enter password" required /></label>
+      </> : <label>Mosque login ID<input name="loginId" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="MIN-…" required /></label>}
       {error && <p className="error" role="alert">{error}</p>}
       <button className="button primary full">Sign in <ArrowRight size={18} /></button>
-      <p className="demo-credentials">Local login <code>{credentials.username}</code> / <code>{credentials.password}</code></p>
+      <p className="demo-credentials"><a href={admin ? '/login' : '/superadmin'}>{admin ? 'Mosque sign in' : 'Superadmin sign in'}</a></p>
     </form></section>
   </main>
 }
@@ -353,13 +361,29 @@ function useRoute() {
   return route
 }
 
-function MosqueRegistry({ mosques, active, select, save }) {
+function MosqueRegistry({ mosques, save, setAccess }) {
   const [editing, setEditing] = useState(null)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(null)
+  async function changeAccess(mosque) {
+    setError('')
+    setPending(mosque.id)
+    try {
+      await setAccess(mosque.id, mosque.access === 'Active' ? 'Paused' : 'Active')
+    } catch (error) {
+      setError(error.message)
+    } finally {
+      setPending(null)
+    }
+  }
   return <>
-    <Heading title="Mosque registry" description="Register mosques and open their administration workspace." arabic="سجل المساجد" moduleKey="mosque" photo="masjid-hero"><button className="button primary" onClick={() => setEditing({})}><Plus size={18} /> Register mosque</button></Heading>
+    <Heading title="Mosque registry" description="Register mosques and manage their sign-in access." arabic="سجل المساجد" moduleKey="mosque" photo="masjid-hero"><button className="button primary" onClick={() => setEditing({})}><Plus size={18} /> Register mosque</button></Heading>
+    {error && <p className="error" role="alert">{error}</p>}
     <div className="mosque-cards">{mosques.map(mosque => <article className="panel mosque-card" key={mosque.id}>
       <span className="metric-icon"><Building2 size={20} /></span><h2>{mosque.name}</h2><p><MapPin size={15} /> {mosque.location}</p>
-      <div className="toolbar"><button className="button primary" onClick={() => { select(mosque.id); window.location.hash = 'dashboard' }}>{active.id === mosque.id ? 'Open dashboard' : 'Open workspace'} <ChevronRight size={15} /></button>
+      <p>Access <strong>{mosque.access || 'Not issued'}</strong></p>
+      {mosque.loginId && <p>Login ID <code>{mosque.loginId}</code></p>}
+      <div className="toolbar"><button className="button primary" disabled={pending !== null} onClick={() => changeAccess(mosque)}>{mosque.access === 'Active' ? 'Pause access' : mosque.loginId ? 'Enable access' : 'Issue login ID'}</button>
         <button className="button secondary" onClick={() => setEditing(mosque)}>Edit profile</button></div>
     </article>)}</div>
     {editing && <Editor title={editing.id ? 'Edit mosque profile' : 'Register mosque'} fields={mosqueFields} record={editing} onSave={save} onClose={() => setEditing(null)} />}
@@ -457,24 +481,32 @@ function Activity({ mosque }) {
   </section>
 }
 
-function Workspace({ logout }) {
+function sessionMosque(workspace, session) {
+  return workspace.mosques.find(row => row.id === session.mosqueId && row.loginId && row.access === 'Active')
+}
+
+function Workspace({ logout, session }) {
   const [workspace, setWorkspace] = useState(readWorkspace)
-  const [selected, setSelected] = useState(() => localStorage.getItem('minar.activeMosque'))
   const [drawer, setDrawer] = useState(false)
   const [route, section] = useRoute()
-  const mosque = workspace.mosques.find(row => row.id === selected) || workspace.mosques[0]
-  const page = Object.hasOwn(modules, route) ? route : ['registry', 'website-preview'].includes(route) ? route : 'dashboard'
+  const admin = session.role === 'superadmin'
+  const mosque = admin ? null : sessionMosque(workspace, session)
+  const page = admin ? 'registry' : Object.hasOwn(modules, route) || route === 'website-preview' ? route : 'dashboard'
   useEffect(() => {
     const sync = event => {
-      if (event.key === STORAGE_KEY || event.key === null) setWorkspace(readWorkspace())
+      if (event.key !== STORAGE_KEY && event.key !== null) return
+      const latest = readWorkspace()
+      if (!admin && !sessionMosque(latest, session)) logout()
+      else setWorkspace(latest)
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
-  }, [])
+  }, [admin, session, logout])
 
   function mutate(change) {
     const commit = () => {
       const latest = readWorkspace()
+      if (!admin && !sessionMosque(latest, session)) throw new Error('This mosque no longer has sign-in access.')
       const result = change(latest)
       localStorage.setItem(STORAGE_KEY, JSON.stringify(latest))
       setWorkspace(latest)
@@ -482,21 +514,28 @@ function Workspace({ logout }) {
     }
     return navigator.locks ? navigator.locks.request(STORAGE_KEY, commit) : commit()
   }
-  function select(id) {
-    localStorage.setItem('minar.activeMosque', id)
-    setSelected(id)
-  }
   function saveMosque(values) {
     return mutate(latest => {
-      const existing = latest.mosques.find(row => row.id === values.id)
-      if (existing) {
+      const existing = latest.mosques.find(row => row.id === (admin ? values.id : session.mosqueId))
+      if (values.id || !admin) {
+        if (!existing) throw new Error('This mosque could not be found.')
         for (const field of mosqueFields) existing[field.key] = values[field.key]
         log(existing, 'Updated', 'Mosque profile', existing)
       } else {
-        const mosque = { ...values, id: crypto.randomUUID(), records: { quickItems: defaultShortcuts() } }
+        const mosque = { ...values, id: crypto.randomUUID(), loginId: createMosqueLoginId(), access: 'Active', records: { quickItems: defaultShortcuts() } }
         log(mosque, 'Registered', 'Mosque profile', mosque)
         latest.mosques.push(mosque)
       }
+    })
+  }
+  function setAccess(id, access) {
+    return mutate(latest => {
+      if (!admin) throw new Error('Superadmin access is required.')
+      const entry = latest.mosques.find(row => row.id === id)
+      if (!entry) throw new Error('This mosque could not be found.')
+      entry.loginId ||= createMosqueLoginId()
+      entry.access = access
+      log(entry, `Set sign-in access to ${access}`, 'Mosque registry', entry)
     })
   }
   const save = (key, values) => mutate(latest => {
@@ -519,21 +558,21 @@ function Workspace({ logout }) {
   return <div className="workspace masjid-workspace">
     {drawer && <button className="drawer-backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <aside className={`sidebar ${drawer ? 'open' : ''}`}>
-      <a className="brand-link" href="#dashboard" onClick={() => setDrawer(false)}><Brand /></a>
+      <a className="brand-link" href={admin ? '#registry' : '#dashboard'} onClick={() => setDrawer(false)}><Brand /></a>
       <nav className="nav" aria-label="Main navigation">
-        <div className="nav-group"><p>Workspace</p>{nav('dashboard', 'Overview', 'overview')}{nav('registry', 'Mosque registry', 'mosque')}</div>
-        {groups.map(([label, entries]) => <div className="nav-group" key={label}><p>{label}</p>{entries.map(([key, label]) => nav(key, label))}</div>)}
+        <div className="nav-group"><p>{admin ? 'Superadmin' : 'Workspace'}</p>{admin ? nav('registry', 'Mosque registry', 'mosque') : nav('dashboard', 'Overview', 'overview')}</div>
+        {!admin && groups.map(([label, entries]) => <div className="nav-group" key={label}><p>{label}</p>{entries.map(([key, label]) => nav(key, label))}</div>)}
       </nav>
       <div className="sidebar-footer"><span /> Local workspace</div>
     </aside>
     <div className="workspace-body">
       <header className="topbar">
         <div className="topbar-left"><button className="icon-button mobile-menu" aria-label={drawer ? 'Close navigation' : 'Open navigation'} onClick={() => setDrawer(!drawer)}>{drawer ? <X size={22} /> : <Menu size={22} />}</button><span>Workspace</span><ChevronRight size={15} /><strong>{modules[page]?.label || (page === 'registry' ? 'Mosque registry' : 'Overview')}</strong></div>
-        <div className="topbar-right"><label className="mosque-select"><MasjidIcon moduleKey="mosque" size={16} /><select aria-label="Active mosque" value={mosque.id} onChange={event => select(event.target.value)}>{workspace.mosques.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select><ChevronDown size={14} /></label>
-          <span className="admin-name"><CircleUserRound size={21} /> Superadmin</span><button className="icon-button" title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={18} /></button></div>
+        <div className="topbar-right">{mosque && <span className="mosque-select current-mosque"><MasjidIcon moduleKey="mosque" size={16} /> {mosque.name}</span>}
+          <span className="admin-name"><CircleUserRound size={21} /> {admin ? 'Superadmin' : 'Mosque admin'}</span><button className="icon-button" title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={18} /></button></div>
       </header>
-      <main className="content" key={`${mosque.id}-${page}`}>
-        {page === 'dashboard' ? <Dashboard mosque={mosque} /> : page === 'registry' ? <MosqueRegistry mosques={workspace.mosques} active={mosque} select={select} save={saveMosque} /> : <ModulePage module={modules[page]} section={section} mosque={mosque} save={save} remove={remove} saveMosque={saveMosque} />}
+      <main className="content" key={`${mosque?.id || 'admin'}-${page}`}>
+        {page === 'registry' ? <MosqueRegistry mosques={workspace.mosques} save={saveMosque} setAccess={setAccess} /> : page === 'dashboard' ? <Dashboard mosque={mosque} /> : <ModulePage module={modules[page]} section={section} mosque={mosque} save={save} remove={remove} saveMosque={saveMosque} />}
       </main>
     </div>
   </div>
@@ -542,22 +581,24 @@ function Workspace({ logout }) {
 function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
   const hash = window.location.hash
-  const authorized = localStorage.getItem(SESSION_KEY) === 'active'
-  const protectedPage = path === '/app'
-  const redirect = protectedPage && !authorized ? `/login${hash}` : path === '/login' && authorized ? `/app${hash}` : ''
+  const session = getSession()
+  const admin = session?.role === 'superadmin'
+  const mosque = session?.role === 'mosque' && sessionMosque(readWorkspace(), session)
+  const redirect = path === '/app' && !mosque ? (admin ? '/superadmin' : `/login${hash}`)
+    : path === '/login' && mosque ? `/app${hash}` : ''
   useEffect(() => {
     if (redirect) window.location.replace(redirect)
   }, [redirect])
   if (redirect) return null
-  if (protectedPage) return <Workspace logout={() => {
-    localStorage.removeItem(SESSION_KEY)
-    window.location.replace('/login')
+  if (path === '/app' || (path === '/superadmin' && admin)) return <Workspace session={session} logout={() => {
+    sessionStorage.removeItem(SESSION_KEY)
+    window.location.replace(admin ? '/superadmin' : '/login')
   }} />
-  if (path !== '/login') return <Landing />
-  return <Login onLogin={() => {
+  if (path !== '/login' && path !== '/superadmin') return <Landing />
+  return <Login admin={path === '/superadmin'} onLogin={session => {
     if (!localStorage.getItem(STORAGE_KEY)) localStorage.setItem(STORAGE_KEY, JSON.stringify(readWorkspace()))
-    localStorage.setItem(SESSION_KEY, 'active')
-    window.location.replace(`/app${hash}`)
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    window.location.replace(session.role === 'superadmin' ? '/superadmin' : `/app${hash}`)
   }} />
 }
 

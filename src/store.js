@@ -1,6 +1,23 @@
 export const STORAGE_KEY = 'minar.workspace.v1'
-export const SESSION_KEY = 'minar.superadmin'
+export const SESSION_KEY = 'minar.session.v2'
 export const credentials = { username: 'superadmin', password: 'minar@2026' }
+
+export function createMosqueLoginId() {
+  return `MIN-${crypto.randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()}`
+}
+
+export function findMosqueByLogin(workspace, loginId) {
+  const normalized = loginId.trim().toUpperCase()
+  return normalized ? workspace.mosques.find(mosque => mosque.access === 'Active' && mosque.loginId === normalized) : undefined
+}
+
+export function getSession() {
+  try {
+    return JSON.parse(sessionStorage.getItem(SESSION_KEY))
+  } catch {
+    return null
+  }
+}
 
 export function localDate(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')

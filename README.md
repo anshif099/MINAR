@@ -9,7 +9,9 @@ npm ci
 npm run dev
 ```
 
-Open the address displayed by Vite to see the public landing page. Select **Sign in** to open the shared login at `/login`. Sign in with username `superadmin` and password `minar@2026` to open the workspace at `/app`. The initial Masjid An-Noor workspace contains sample records. Use **Mosque registry → Register mosque** to start a separate workspace with empty registers and default counter shortcuts.
+Open `/superadmin` with username `superadmin` and password `minar@2026`. Select **Register mosque** to create a workspace and issue its login ID. Previously saved mosques, including the sample Masjid An-Noor, keep their data and require **Issue login ID** before they can sign in. Superadmin can pause and re-enable access in the registry.
+
+At `/login`, enter the issued mosque login ID to open that mosque’s workspace at `/app`.
 
 Run `npm run build` to generate `dist/` and `npm run preview` to serve that build locally. Keep using the same browser profile and address, including the port, to access the same records.
 
@@ -22,4 +24,4 @@ Run `npm run build` to generate `dist/` and `npm run preview` to serve that buil
 - Use **Reports** to filter financial totals by month and export registers. **Activity Log** records local record changes.
 - Use **Mosque Website** to preview selected information, announcements, events, and media links within the local workspace.
 
-Records and sign-in state use browser local storage. The hardcoded login is for local demonstration. Cloud sync, payment processing, public hosting, and multi-user authentication require separate integrations.
+Mosque records and issued login IDs use browser local storage. Sign-in state uses tab session storage. Register and sign in using the same browser profile and site address. This is a local demonstration of role separation, with no server-side authentication or cross-device synchronization.
